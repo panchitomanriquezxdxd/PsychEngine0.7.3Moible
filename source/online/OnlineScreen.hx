@@ -204,7 +204,7 @@ class OnlineScreen extends MusicBeatState
 		return 0xFFFFFFFF;
 	}
 
-	function switchTo(s:MusicBeatState):Void
+	function goState(s:MusicBeatState):Void
 	{
 		leaving = true;
 		MusicBeatState.switchState(s);
@@ -222,9 +222,9 @@ class OnlineScreen extends MusicBeatState
 		}
 		OnlineMatch.listener = null;
 		if (kind == "chat" && chatWith != null)
-			switchTo(new OnlineScreen("friends"));
+			goState(new OnlineScreen("friends"));
 		else
-			switchTo(new OnlineState("menu"));
+			goState(new OnlineState("menu"));
 	}
 
 	// ------------------------------------------------------------------ network events
@@ -244,13 +244,13 @@ class OnlineScreen extends MusicBeatState
 				roomFailed("" + data);
 			case "matched":
 				if (kind == "rooms")
-					switchTo(new OnlineState("search"));
+					goState(new OnlineState("search"));
 			case "lost":
 				status.text = OnlineClient.SERVER_DOWN;
 			case "error":
 				status.text = "" + data;
 			case "kicked", "goMenu":
-				switchTo(new OnlineState("menu"));
+				goState(new OnlineState("menu"));
 		}
 	}
 
@@ -1035,7 +1035,7 @@ class OnlineScreen extends MusicBeatState
 			case "chat":
 				OnlineUI.sound("confirmMenu");
 				chatWith = name;
-				switchTo(new OnlineScreen("chat"));
+				goState(new OnlineScreen("chat"));
 			case "invite":
 				if (sel.status == "offline" || sel.status == "in a match")
 				{
@@ -1045,7 +1045,7 @@ class OnlineScreen extends MusicBeatState
 				}
 				OnlineUI.sound("confirmMenu");
 				inviteTarget = name;
-				switchTo(new OnlineScreen("rooms"));
+				goState(new OnlineScreen("rooms"));
 			case "join":
 				if (sel.status != "private room")
 				{
@@ -1055,7 +1055,7 @@ class OnlineScreen extends MusicBeatState
 				}
 				OnlineUI.sound("confirmMenu");
 				joinFriend = name;
-				switchTo(new OnlineScreen("rooms"));
+				goState(new OnlineScreen("rooms"));
 			case "remove":
 				OnlineClient.send({t: "friend_remove", name: name});
 				status.text = "removing " + name + "...";

@@ -1,0 +1,32 @@
+name: Build APK + Windows
+
+# Manual run: Actions > "Build APK + Windows" > Run workflow.
+# Artifacts: PsychEngine-Android-Universal (APK) and PsychEngine-Windows-x64 (zip).
+on: workflow_dispatch
+
+jobs:
+  Build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # One APK with every ABI lime builds by default (armv7 + arm64), so it installs on any phone.
+          - name: Android
+            os: macos-15
+            buildArgs: "android -final"
+            artifactName: PsychEngine-Android-Universal
+            artifactPath: "export/release/android/bin/app/build/outputs/apk/release/*.apk"
+          # 64-bit build, runs on Windows 10 and Windows 11.
+          - name: Windows
+            os: windows-2022
+            buildArgs: "windows -final"
+            artifactName: PsychEngine-Windows-x64
+            artifactPath: export\release\windows\bin\*
+    uses: ./.github/workflows/build.yml
+    with:
+      name: ${{ matrix.name }}
+      os: ${{ matrix.os }}
+      buildArgs: ${{ matrix.buildArgs }}
+      artifactName: ${{ matrix.artifactName }}
+      artifactPath: ${{ matrix.artifactPath }}

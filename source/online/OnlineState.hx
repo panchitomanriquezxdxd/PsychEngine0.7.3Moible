@@ -116,7 +116,7 @@ class OnlineState extends MusicBeatState
 				{
 					setStatus("OPPONENT LEFT\ngoing back...");
 					leaving = true;
-					new FlxTimer().start(2, function(_) switchTo("menu"));
+					new FlxTimer().start(2, function(_) goTo("menu"));
 				}
 			case "round":
 				if (screen == "results" && resultsShown)
@@ -138,7 +138,7 @@ class OnlineState extends MusicBeatState
 			statusText.text = s;
 	}
 
-	function switchTo(name:String):Void
+	function goTo(name:String):Void
 	{
 		leaving = true;
 		MusicBeatState.switchState(new OnlineState(name));
@@ -322,7 +322,7 @@ class OnlineState extends MusicBeatState
 					return;
 				}
 				OnlineUI.sound("confirmMenu");
-				switchTo("search");
+				goTo("search");
 		}
 	}
 
@@ -523,7 +523,7 @@ class OnlineState extends MusicBeatState
 				closePopup();
 				refreshMenu();
 				if (play)
-					switchTo("search");
+					goTo("search");
 			}
 			else
 			{
@@ -596,7 +596,7 @@ class OnlineState extends MusicBeatState
 		{
 			OnlineUI.sound("cancelMenu");
 			OnlineMatch.leave();
-			switchTo("menu");
+			goTo("menu");
 			return;
 		}
 
@@ -662,7 +662,7 @@ class OnlineState extends MusicBeatState
 			{
 				OnlineMatch.pickTimeLeft = OnlineMatch.PICK_TIME + 5;
 				OnlineMatch.waitText = OnlineMatch.opponent + " is picking a song...";
-				switchTo("wait");
+				goTo("wait");
 			}
 		});
 	}

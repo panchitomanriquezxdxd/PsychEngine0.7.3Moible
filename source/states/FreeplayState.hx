@@ -48,8 +48,13 @@ class FreeplayState extends MusicBeatState
 
 	var player:MusicPlayer;
 
+	// FNF Online: the player is choosing the song of an online match
+	var onlinePick:Bool = false;
+	var onlineText:FlxText;
+
 	override function create()
 	{
+		onlinePick = online.OnlineMatch.picking;
 		//Paths.clearStoredMemory();
 		//Paths.clearUnusedMemory();
 		
@@ -175,6 +180,14 @@ class FreeplayState extends MusicBeatState
 		
 		player = new MusicPlayer(this);
 		add(player);
+
+		if (onlinePick)
+		{
+			onlineText = new FlxText(0, FlxG.height - 96, FlxG.width, '', 26);
+			onlineText.setFormat(Paths.font("vcr.ttf"), 26, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+			onlineText.scrollFactor.set();
+			add(onlineText);
+		}
 		
 		changeSelection();
 		updateTexts();
@@ -204,8 +217,38 @@ class FreeplayState extends MusicBeatState
 	var instPlaying:Int = -1;
 	public static var vocals:FlxSound = null;
 	var holdTime:Float = 0;
+	function onlineExit():Void
+	{
+		persistentUpdate = false;
+		destroyFreeplayVocals();
+		MusicBeatState.switchState(new online.OnlineState("menu"));
+	}
+
 	override function update(elapsed:Float)
 	{
+		if (onlinePick)
+		{
+			if (online.OnlineMatch.pendingExit != null || online.OnlineMatch.updatePickTimer(elapsed))
+			{
+				FlxG.sound.play(Paths.sound('cancelMenu'));
+				onlineExit();
+				return;
+			}
+			var left:Int = Math.ceil(Math.max(0, online.OnlineMatch.pickTimeLeft));
+			var secs:Int = left % 60;
+			onlineText.text = 'PICK A SONG FOR THE MATCH  ' + Std.int(left / 60) + ':' + (secs < 10 ? '0' : '') + secs;
+			if (online.OnlineMatch.pickNote != '')
+				onlineText.text += '\n' + online.OnlineMatch.pickNote;
+			if (controls.BACK && !player.playingMusic)
+			{
+				online.OnlineMatch.leave();
+				online.OnlineMatch.notice = 'u left the match';
+				FlxG.sound.play(Paths.sound('cancelMenu'));
+				onlineExit();
+				return;
+			}
+		}
+
 		if (FlxG.sound.music.volume < 0.7)
 		{
 			FlxG.sound.music.volume += 0.5 * FlxG.elapsed;
@@ -315,7 +358,7 @@ class FreeplayState extends MusicBeatState
 			}
 		}
 
-		if((FlxG.keys.justPressed.CONTROL || touchPad.buttonC.justPressed) && !player.playingMusic)
+		if((FlxG.keys.justPressed.CONTROL || touchPad.buttonC.justPressed) && !player.playingMusic && !onlinePick)
 		{
 			persistentUpdate = false;
 			openSubState(new GameplayChangersSubstate());
@@ -405,6 +448,16 @@ class FreeplayState extends MusicBeatState
 				super.update(elapsed);
 				return;
 			}
+
+			if (onlinePick)
+			{
+				// online match: dont play it, tell the other player which song we picked
+				online.OnlineMatch.pickNote = '';
+				online.OnlineMatch.onSongPicked(songLowercase, Difficulty.getString(curDifficulty), songs[curSelected].songName);
+				destroyFreeplayVocals();
+				return;
+			}
+
 			LoadingState.loadAndSwitchState(new PlayState());
 
 			FlxG.sound.music.volume = 0;
@@ -414,7 +467,7 @@ class FreeplayState extends MusicBeatState
 			DiscordClient.loadModRPC();
 			#end
 		}
-		else if((controls.RESET || touchPad.buttonY.justPressed) && !player.playingMusic)
+		else if((controls.RESET || touchPad.buttonY.justPressed) && !player.playingMusic && !onlinePick)
 		{
 			persistentUpdate = false;
 			openSubState(new ResetScoreSubState(songs[curSelected].songName, curDifficulty, songs[curSelected].songCharacter));

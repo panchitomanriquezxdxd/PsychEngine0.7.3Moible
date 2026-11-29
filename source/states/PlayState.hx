@@ -279,7 +279,7 @@ class PlayState extends MusicBeatState
 		instance = this;
 
 		PauseSubState.songName = null; //Reset to default
-		playbackRate = ClientPrefs.getGameplaySetting('songspeed');
+		playbackRate = online.OnlineMatch.inMatch ? 1 : ClientPrefs.getGameplaySetting('songspeed'); // online: no song speed changes
 
 		keysArray = [
 			'note_left',
@@ -294,9 +294,9 @@ class PlayState extends MusicBeatState
 		// Gameplay settings
 		healthGain = ClientPrefs.getGameplaySetting('healthgain');
 		healthLoss = ClientPrefs.getGameplaySetting('healthloss');
-		instakillOnMiss = ClientPrefs.getGameplaySetting('instakill');
-		practiceMode = ClientPrefs.getGameplaySetting('practice');
-		cpuControlled = ClientPrefs.getGameplaySetting('botplay');
+		instakillOnMiss = ClientPrefs.getGameplaySetting('instakill') && !online.OnlineMatch.inMatch;
+		practiceMode = ClientPrefs.getGameplaySetting('practice') || online.OnlineMatch.inMatch; // online: no game over, the score decides
+		cpuControlled = ClientPrefs.getGameplaySetting('botplay') && !online.OnlineMatch.inMatch;
 		guitarHeroSustains = ClientPrefs.data.guitarHeroSustains;
 
 		// var gameCam:FlxCamera = FlxG.camera;
@@ -632,6 +632,7 @@ class PlayState extends MusicBeatState
 		mobileControls.onButtonDown.add(onButtonPress);
 		mobileControls.onButtonUp.add(onButtonRelease);
 
+		online.OnlineMatch.onCreatePost(this);
 		startCallback();
 		RecalculateRating();
 
@@ -965,6 +966,9 @@ class PlayState extends MusicBeatState
 
 	public function startCountdown()
 	{
+		// FNF Online: wait until both players are ready
+		if(online.OnlineMatch.holdCountdown(this)) return false;
+
 		if(startedCountdown) {
 			callOnScripts('onStartCountdown');
 			return false;
@@ -1679,9 +1683,11 @@ class PlayState extends MusicBeatState
 		{
 			var ret:Dynamic = callOnScripts('onPause', null, true);
 			if(ret != LuaUtils.Function_Stop) {
-				openPauseMenu();
+				if(!online.OnlineMatch.onPause(this)) openPauseMenu(); // online: asks to leave instead of pausing
 			}
 		}
+
+		online.OnlineMatch.update(this, elapsed);
 
 		if(!endingSong && !inCutscene && allowDebugKeys)
 		{
@@ -2350,6 +2356,13 @@ class PlayState extends MusicBeatState
 		var ret:Dynamic = callOnScripts('onEndSong', null, true);
 		if(ret != LuaUtils.Function_Stop && !transitioning)
 		{
+			// FNF Online: results go to the online screen (no highscore, no freeplay)
+			if(online.OnlineMatch.onSongEnd(this))
+			{
+				transitioning = true;
+				return true;
+			}
+
 			#if !switch
 			var percent:Float = ratingPercent;
 			if(Math.isNaN(percent)) percent = 0;

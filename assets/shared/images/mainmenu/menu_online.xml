@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextureAtlas imagePath="menu_online.png">
+	<!-- Created using the Spritesheet and XML generator -->
+	<!-- https://uncertainprod.github.io/FNF-Spritesheet-XML-generator-Web -->
+	<SubTexture name="online basic0000" x="0" y="153" width="442" height="117" frameX="2" frameY="2" frameWidth="438" frameHeight="113"/>
+	<SubTexture name="online basic0001" x="0" y="153" width="442" height="117" frameX="2" frameY="2" frameWidth="438" frameHeight="113"/>
+	<SubTexture name="online basic0002" x="0" y="153" width="442" height="117" frameX="2" frameY="2" frameWidth="438" frameHeight="113"/>
+	<SubTexture name="online white0000" x="0" y="0" width="553" height="153" frameX="2" frameY="2" frameWidth="549" frameHeight="149"/>
+	<SubTexture name="online white0001" x="0" y="0" width="553" height="153" frameX="2" frameY="2" frameWidth="549" frameHeight="149"/>
+	<SubTexture name="online white0002" x="0" y="0" width="553" height="153" frameX="2" frameY="2" frameWidth="549" frameHeight="149"/>
+</TextureAtlas>

@@ -91,6 +91,37 @@ class OnlineUI
 		return "default1";
 	}
 
+	/** true while a finger / the mouse button is held over the object */
+	public static function heldOver(o:FlxObject):Bool
+	{
+		if (o == null || !o.visible || !o.alive)
+			return false;
+		var cam:FlxCamera = (o.cameras != null && o.cameras.length > 0) ? o.cameras[0] : FlxG.camera;
+		#if (android || ios)
+		return TouchUtil.overlaps(o, cam);
+		#else
+		return FlxG.mouse.overlaps(o, cam);
+		#end
+	}
+
+	public static function pointerJustPressed():Bool
+	{
+		#if (android || ios)
+		return TouchUtil.justPressed;
+		#else
+		return FlxG.mouse.justPressed;
+		#end
+	}
+
+	public static function pointerJustReleased():Bool
+	{
+		#if (android || ios)
+		return TouchUtil.justReleased;
+		#else
+		return FlxG.mouse.justReleased;
+		#end
+	}
+
 	public static function sound(name:String, vol:Float = 1.0):Void
 	{
 		FlxG.sound.play(Paths.sound(name), vol);

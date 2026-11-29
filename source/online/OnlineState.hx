@@ -37,11 +37,19 @@ class OnlineState extends MusicBeatState
 			musicStarted = true;
 		}
 
-		bg = new FlxSprite().loadGraphic(Paths.image("menuDesat"));
-		bg.antialiasing = ClientPrefs.data.antialiasing;
-		bg.color = 0xFF22306B;
+		bg = new FlxSprite().loadGraphic(Paths.image("online/home/bg"));
+		bg.antialiasing = true;
+		bg.setGraphicSize(0, FlxG.height);
+		bg.updateHitbox();
+		if (bg.width < FlxG.width)
+		{
+			bg.setGraphicSize(FlxG.width);
+			bg.updateHitbox();
+		}
 		bg.screenCenter();
 		bg.scrollFactor.set();
+		if (screen != "menu")
+			bg.color = 0xFF6C7396; // the other screens have no monitor: a darker room so the white text reads
 		add(bg);
 
 		switch (screen)
@@ -57,12 +65,22 @@ class OnlineState extends MusicBeatState
 				buildMenu();
 		}
 
-		addTouchPad("NONE", "A_B");
+		if (screen == "menu")
+			addTouchPad("NONE", "NONE"); // the home has its own back button
+		else
+			addTouchPad("NONE", "A_B");
+		#if desktop
+		FlxG.mouse.visible = true;
+		#end
 		super.create();
 	}
 
 	override function destroy()
 	{
+		killHomeTweens();
+		#if desktop
+		FlxG.mouse.visible = false;
+		#end
 		closePopup();
 		if (OnlineMatch.listener == onEvent)
 			OnlineMatch.listener = null;
@@ -213,61 +231,520 @@ class OnlineState extends MusicBeatState
 		return a;
 	}
 
-	// ------------------------------------------------------------------ menu
+	// ------------------------------------------------------------------ menu (the FNF Online home: monitor, wires, PLAY and the icons)
 
-	var menuButtons:Array<OnlineButton> = [];
-	var menuIds:Array<String> = [];
-	var menuSel:Int = 0;
+	static inline var DISCORD_URL:String = "https://discord.gg/vNxKJyk6w";
+	static inline var NAV_COUNT:Int = 7; // play, mode, friends, global chat, rooms, leaderboards, login (the keyboard / dpad can reach these)
+
+	var HX:Float = 0; // extra left margin when the game is wider than 1280
+	var homeAlive:Bool = false;
+	var homeSprites:Array<FlxSprite> = [];
+	var homeBase:Map<FlxSprite, Float> = new Map<FlxSprite, Float>();
+	var homeBtns:Array<Dynamic> = [];
+	var homeSel:Int = 0;
+	var kbNav:Bool = false; // arrow keys were used: show which button is selected
+	var pressId:String = "";
+
+	var homeScreen:FlxSprite;
+	var playBox:FlxSprite;
+	var playPressed:FlxSprite;
+	var modeText:FlxText;
+	var friendsCircle:FlxSprite;
+	var friendsTab:FlxSprite;
+	var loginBtn:FlxSprite;
+	var logoutBtn:FlxSprite;
+	var backBtn:FlxSprite;
+	var discordBtn:FlxSprite;
+	var frameBez:FlxSprite;
+	var framePic:FlxSprite;
+	var frameBack:FlxSprite;
+	var frameWin:FlxSprite;
+	var frameLabel:FlxText;
 	var userText:FlxText;
 	var noticeText:FlxText;
+	var noticeTime:Float = 0;
+
+	function digitFont():String
+	{
+		return Paths.font("dsdigit.ttf");
+	}
+
+	/** remembers the sprite and the scale it has when nothing is happening to it (2/3 art, login button... are not at 1.0) */
+	function remember(s:FlxSprite):Void
+	{
+		if (s == null || homeBase.exists(s))
+			return;
+		homeBase.set(s, s.scale.x);
+		homeSprites.push(s);
+	}
+
+	function baseOf(s:FlxSprite):Float
+	{
+		remember(s);
+		return homeBase.get(s);
+	}
+
+	function setMul(s:FlxSprite, mult:Float):Void
+	{
+		var b = baseOf(s);
+		s.scale.set(b * mult, b * mult);
+	}
+
+	function tw(s:FlxSprite, vals:Dynamic, dur:Float, ease:Float->Float, delay:Float = 0):Void
+	{
+		if (s == null)
+			return;
+		remember(s);
+		FlxTween.tween(s, vals, dur, {ease: ease, startDelay: delay});
+	}
+
+	function twScale(s:FlxSprite, mult:Float, dur:Float, ease:Float->Float, delay:Float = 0):Void
+	{
+		if (s == null)
+			return;
+		var to = baseOf(s) * mult;
+		FlxTween.cancelTweensOf(s.scale);
+		FlxTween.tween(s.scale, {x: to, y: to}, dur, {ease: ease, startDelay: delay});
+	}
+
+	/** every tween has to stop before the screen goes away (a tween running on a destroyed sprite = crash) */
+	function killHomeTweens():Void
+	{
+		homeAlive = false;
+		for (s in homeSprites)
+		{
+			if (s == null)
+				continue;
+			FlxTween.cancelTweensOf(s);
+			if (s.scale != null)
+				FlxTween.cancelTweensOf(s.scale);
+		}
+		homeSprites = [];
+		homeBase = new Map<FlxSprite, Float>();
+	}
+
+	function popIn(s:FlxSprite, delay:Float):Void
+	{
+		if (s == null)
+			return;
+		s.alpha = 0;
+		setMul(s, 0.2);
+		tw(s, {alpha: 1}, 0.2, FlxEase.quadOut, delay);
+		twScale(s, 1.0, 0.45, FlxEase.backOut, delay);
+	}
+
+	function slideIn(s:FlxSprite, fromX:Float, fromY:Float, delay:Float, dur:Float):Void
+	{
+		if (s == null)
+			return;
+		var tx = s.x;
+		var ty = s.y;
+		s.x = fromX;
+		s.y = fromY;
+		s.alpha = 0;
+		tw(s, {x: tx, y: ty}, dur, FlxEase.backOut, delay);
+		tw(s, {alpha: 1}, 0.2, FlxEase.quadOut, delay);
+	}
+
+	/** the back wires drift up and down very slowly */
+	function swayWire(s:FlxSprite, baseY:Float, amp:Float, dur:Float, up:Bool):Void
+	{
+		if (!homeAlive || s == null)
+			return;
+		FlxTween.tween(s, {y: up ? baseY - amp : baseY + amp}, dur, {
+			ease: FlxEase.sineInOut,
+			onComplete: function(_)
+			{
+				if (homeAlive)
+					swayWire(s, baseY, amp, dur, !up);
+			}
+		});
+	}
+
+	/** art of the home screen. px = it was drawn at the concept picture's size (2392x1080), the game is smaller: shrunk to 2/3 */
+	function homeImg(key:String, x:Float, y:Float, px:Bool = false):FlxSprite
+	{
+		var spr = new FlxSprite(x, y);
+		spr.loadGraphic(Paths.image("online/home/" + key));
+		spr.antialiasing = true;
+		spr.scrollFactor.set();
+		if (px)
+		{
+			spr.setGraphicSize(Std.int(Math.round(spr.width * 2 / 3)));
+			spr.updateHitbox();
+			spr.x = x;
+			spr.y = y;
+		}
+		add(spr);
+		return spr;
+	}
+
+	function homeLabel(str:String, centerX:Float, y:Float):FlxText
+	{
+		var t = new FlxText(0, y, 0, str, 32);
+		t.setFormat(digitFont(), 32, FlxColor.WHITE, FlxTextAlign.CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		t.borderSize = 3;
+		t.scrollFactor.set();
+		t.x = centerX - t.width / 2;
+		add(t);
+		return t;
+	}
+
+	function addBtn(id:String, parts:Array<FlxSprite>, hit:FlxSprite, ?hit2:FlxSprite):Void
+	{
+		homeBtns.push({id: id, parts: parts, hit: hit, hit2: hit2});
+	}
+
+	function addHomeWires():Void
+	{
+		var defs:Array<Dynamic> = [
+			{key: "wire2", right: false, bottom: false, dx: -90, dy: 0, amp: 7, dur: 3.2},
+			{key: "wire1", right: true, bottom: false, dx: 90, dy: -50, amp: 6, dur: 2.7},
+			{key: "wire3", right: true, bottom: true, dx: 90, dy: 70, amp: 8, dur: 3.6}
+		];
+		for (d in defs)
+		{
+			var w = homeImg(d.key, 0, 0, true);
+			var tx:Float = d.right ? FlxG.width - w.width : 0;
+			var ty:Float = d.bottom ? FlxG.height - w.height : 0;
+			w.x = tx + d.dx;
+			w.y = ty + d.dy;
+			w.alpha = 0;
+			remember(w);
+			var wire = w;
+			var amp:Float = d.amp;
+			var dur:Float = d.dur;
+			FlxTween.tween(w, {x: tx, y: ty, alpha: 1}, 0.6, {
+				ease: FlxEase.quartOut,
+				onComplete: function(_)
+				{
+					swayWire(wire, ty, amp, dur, true);
+				}
+			});
+		}
+	}
+
+	/** the picture panel top left (tap = login) */
+	function addMenuFrame():Void
+	{
+		var wx:Float = 13;
+		var wy:Float = 7;
+		var ws:Int = 134;
+		var bw:Int = 7;
+		var inner:Int = ws - bw * 2;
+		frameBez = homeImg("profilebox", 0, 0);
+
+		frameBack = new FlxSprite(wx + bw, wy + bw);
+		frameBack.makeGraphic(inner, inner, 0xFF4F6B73);
+		frameBack.scrollFactor.set();
+		add(frameBack);
+
+		framePic = new FlxSprite();
+		framePic.antialiasing = true;
+		framePic.scrollFactor.set();
+		add(framePic);
+		setFramePic(OnlineUI.pfpOf(OnlineMatch.myProfile));
+
+		frameWin = new FlxSprite(wx, wy);
+		frameWin.makeGraphic(ws, ws, FlxColor.TRANSPARENT, true);
+		FlxSpriteUtil.drawRoundRect(frameWin, bw / 2, bw / 2, ws - bw, ws - bw, 18, 18, FlxColor.TRANSPARENT, {thickness: bw, color: FlxColor.BLACK});
+		frameWin.antialiasing = true;
+		frameWin.scrollFactor.set();
+		add(frameWin);
+
+		frameLabel = new FlxText(wx, wy + ws / 2 - 18, ws, "LOG IN", 30);
+		frameLabel.setFormat(digitFont(), 30, FlxColor.WHITE, FlxTextAlign.CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		frameLabel.borderSize = 2;
+		frameLabel.scrollFactor.set();
+		add(frameLabel);
+	}
+
+	function setFramePic(id:String):Void
+	{
+		var key = "online/pfp/profilePicture-" + id;
+		if (!Paths.fileExists('images/$key.png', openfl.utils.AssetType.IMAGE))
+			key = "online/pfp/profilePicture-default1";
+		framePic.loadGraphic(Paths.image(key));
+		framePic.setGraphicSize(120, 120);
+		framePic.updateHitbox();
+		framePic.x = 13 + 7;
+		framePic.y = 7 + 7;
+	}
 
 	function buildMenu():Void
 	{
 		OnlineMatch.reset();
-		title("FNF ONLINE");
-		userText = OnlineUI.centered(112, "", 26);
+		killHomeTweens();
+		homeAlive = true;
+		HX = Math.max(0, Math.round((FlxG.width - 1280) / 2));
+		homeBtns = [];
+		pressId = "";
+		kbNav = false;
+		homeSel = 0;
+
+		// back wires, then the big monitor on top of them
+		addHomeWires();
+		homeScreen = homeImg("screen", 112 + HX, -18);
+
+		addMenuFrame();
+
+		// PLAY
+		playBox = homeImg("play", 386 + HX, 39);
+		playPressed = homeImg("playPressed", 0, 0);
+		playPressed.x = playBox.x + (playBox.width - playPressed.width) / 2;
+		playPressed.y = playBox.y + (playBox.height - playPressed.height) / 2;
+		playPressed.visible = false;
+		addBtn("play", [playBox], playBox);
+
+		// 1 round / best of 3 (under PLAY)
+		modeText = new FlxText(playBox.x + playBox.width / 2 - 200, 282, 400, "", 30);
+		modeText.setFormat(digitFont(), 30, 0xFF7CFF3C, FlxTextAlign.CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		modeText.borderSize = 2;
+		modeText.scrollFactor.set();
+		add(modeText);
+		addBtn("mode", [modeText], modeText);
+
+		// the 4 icons
+		var cx:Float = 174 + HX;
+		var cy:Float = 304;
+		friendsTab = homeImg("boxIn", cx + 112, cy + 31, true); // the arrow tab sits behind the circle
+		friendsCircle = homeImg("friends", cx, cy, true);
+		var frL = homeLabel("FRIENDS", cx + 103, 478);
+		frL.x = (cx + (friendsTab.x + friendsTab.width)) / 2 - frL.width / 2;
+		addBtn("friends", [friendsTab, friendsCircle, frL], friendsCircle, frL);
+
+		var gc = homeImg("globalchat", 453 + HX, 319);
+		var gcL = homeLabel("GLOBAL CHAT", 526 + HX, 478);
+		addBtn("global", [gc, gcL], gc, gcL);
+		var rm = homeImg("rooms", 693 + HX, 318);
+		var rmL = homeLabel("ROOMS", 765 + HX, 478);
+		addBtn("private", [rm, rmL], rm, rmL);
+		var lb = homeImg("leaderboards", 908 + HX, 310);
+		var lbL = homeLabel("LEADERBOARDS", 1004 + HX, 478);
+		addBtn("ranks", [lb, lbL], lb, lbL);
+
+		// LOGIN / LOGOUT: bottom left corner
+		loginBtn = homeImg("login", 0, 0);
+		logoutBtn = homeImg("logout", 0, 0);
+		for (b in [loginBtn, logoutBtn])
+		{
+			b.setGraphicSize(Std.int(Math.round(b.width * 0.827)));
+			b.updateHitbox();
+			b.x = 48;
+			b.y = FlxG.height - b.height - 12;
+		}
+		addBtn("login", [loginBtn, logoutBtn], loginBtn, logoutBtn);
+
+		// (from here on: things the keyboard doesn't select)
+		addBtn("frame", [], frameBez, frameLabel);
+
+		backBtn = new FlxSprite();
+		backBtn.loadGraphic(Paths.image("online/back"));
+		backBtn.antialiasing = true;
+		backBtn.scrollFactor.set();
+		backBtn.x = FlxG.width - backBtn.width - 20;
+		backBtn.y = FlxG.height - backBtn.height - 15;
+		add(backBtn);
+		addBtn("back", [backBtn], backBtn);
+
+		userText = new FlxText(0, FlxG.height - 70, 0, "", 40);
+		userText.setFormat(digitFont(), 40, FlxColor.WHITE, FlxTextAlign.LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		userText.borderSize = 3;
+		userText.scrollFactor.set();
 		add(userText);
 
-		menuButtons = [];
-		menuIds = [];
-		var ids = ["play", "mode", "account"];
-		for (i in 0...ids.length)
-		{
-			var b = OnlineUI.button(560, 104, OnlineUI.COL_BLUE, "", 40);
-			b.setPosition((FlxG.width - 560) / 2, 190 + i * 140);
-			add(b);
-			menuButtons.push(b);
-			menuIds.push(ids[i]);
-		}
-		noticeText = OnlineUI.centered(FlxG.height - 120, OnlineMatch.notice, 28);
-		noticeText.color = 0xFFFFD84A;
+		discordBtn = new FlxSprite();
+		discordBtn.loadGraphic(Paths.image("online/discord"));
+		discordBtn.setGraphicSize(90, 90);
+		discordBtn.updateHitbox();
+		discordBtn.antialiasing = true;
+		discordBtn.scrollFactor.set();
+		discordBtn.x = FlxG.width - discordBtn.width - 14;
+		discordBtn.y = 12;
+		add(discordBtn);
+		addBtn("discord", [discordBtn], discordBtn);
+
+		noticeText = new FlxText(0, 540, FlxG.width, OnlineMatch.notice, 26);
+		noticeText.setFormat(digitFont(), 26, 0xFFFF6666, FlxTextAlign.CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		noticeText.borderSize = 2;
+		noticeText.scrollFactor.set();
 		add(noticeText);
+		noticeTime = OnlineMatch.notice != "" ? 3 : 0;
 		OnlineMatch.notice = "";
-		var server = OnlineUI.text(12, FlxG.height - 30, 0, "server: " + OnlineClient.HOST, 16, FlxTextAlign.LEFT);
-		server.color = 0xFFAAAAAA;
-		add(server);
+
 		refreshMenu();
-		changeSel(0);
+		playHomeIntro();
 	}
 
+	/** everything comes in with a short stagger instead of just being there */
+	function playHomeIntro():Void
+	{
+		homeScreen.alpha = 0;
+		tw(homeScreen, {alpha: 1}, 0.3, FlxEase.quadOut);
+		for (p in [frameBez, frameBack, framePic, frameWin, frameLabel])
+			slideIn(p, p.x - 150, p.y, 0.05, 0.5);
+		popIn(playBox, 0.12);
+		modeText.alpha = 0;
+		tw(modeText, {alpha: 1}, 0.4, FlxEase.quadOut, 0.3);
+		var n:Int = 0;
+		for (b in homeBtns)
+		{
+			var parts:Array<FlxSprite> = b.parts;
+			if (b.id == "friends")
+			{
+				slideIn(friendsTab, friendsCircle.x + 40, friendsTab.y, 0.3, 0.45);
+				popIn(friendsCircle, 0.22);
+				popIn(parts[2], 0.22);
+				n++;
+			}
+			else if (b.id == "global" || b.id == "private" || b.id == "ranks")
+			{
+				for (p in parts)
+					popIn(p, 0.22 + 0.07 * n);
+				n++;
+			}
+		}
+		for (b in [loginBtn, logoutBtn])
+			slideIn(b, -b.width, b.y, 0.3, 0.45);
+		popIn(discordBtn, 0.5);
+	}
+
+	/** texts + which of LOGIN / LOGOUT shows + the picture panel, after the login state changed */
 	function refreshMenu():Void
 	{
+		if (userText == null || loginBtn == null)
+			return;
 		var logged = OnlineClient.isLoggedIn();
-		userText.text = logged ? "logged in as " + OnlineClient.getName() : "not logged in";
-		menuButtons[0].setText("PLAY");
-		menuButtons[0].bg.color = OnlineUI.COL_GREEN;
-		menuButtons[1].setText(OnlineClient.getQueueMode() == "normal" ? "MODE: 1 ROUND" : "MODE: BEST OF 3");
-		menuButtons[2].setText(logged ? "LOGOUT" : "LOGIN");
-		menuButtons[2].bg.color = logged ? OnlineUI.COL_RED : OnlineUI.COL_GRAY;
+		loginBtn.visible = !logged;
+		logoutBtn.visible = logged;
+		frameLabel.visible = !logged;
+		framePic.visible = logged;
+		frameBack.visible = !logged;
+		userText.visible = logged;
+		userText.text = "LOGGED IN AS " + OnlineClient.getName().toUpperCase();
+		placeUserRow();
+		modeText.text = OnlineClient.getQueueMode() == "normal" ? "MODE: 1 ROUND" : "MODE: BEST OF 3";
 	}
 
-	function changeSel(d:Int):Void
+	/** the "logged in as" text sits between the LOGOUT button and the back button; it shrinks if the name is long */
+	function placeUserRow():Void
 	{
-		menuSel = (menuSel + d + menuButtons.length) % menuButtons.length;
-		if (d != 0)
-			OnlineUI.sound("scrollMenu");
-		for (i in 0...menuButtons.length)
-			menuButtons[i].alpha = i == menuSel ? 1.0 : 0.6;
+		var left:Float = logoutBtn.x + logoutBtn.width + 24;
+		var avail:Float = backBtn.x - 20 - left;
+		var size:Int = 40;
+		userText.size = size;
+		while (userText.width > avail && size > 16)
+		{
+			size -= 2;
+			userText.size = size;
+		}
+		userText.x = left + (avail - userText.width) / 2;
+		userText.y = logoutBtn.y + (logoutBtn.height - userText.height) / 2;
+	}
+
+	function showNotice(s:String):Void
+	{
+		noticeText.text = s;
+		noticeTime = 3;
+	}
+
+	function refreshSel():Void
+	{
+		for (i in 0...NAV_COUNT)
+		{
+			var parts:Array<FlxSprite> = homeBtns[i].parts;
+			var to:Float = (kbNav && i == homeSel) ? 1.06 : 1.0;
+			for (p in parts)
+				twScale(p, to, 0.15, FlxEase.quadOut);
+		}
+	}
+
+	function navUp(i:Int):Int
+	{
+		if (i == 1)
+			return 0;
+		if (i >= 2 && i <= 5)
+			return 1;
+		if (i == 6)
+			return 2;
+		return i;
+	}
+
+	function navDown(i:Int):Int
+	{
+		if (i == 0)
+			return 1;
+		if (i == 1)
+			return 3;
+		if (i >= 2 && i <= 5)
+			return 6;
+		return i;
+	}
+
+	function btnHit(b:Dynamic):Bool
+	{
+		return OnlineUI.heldOver(b.hit) || (b.hit2 != null && OnlineUI.heldOver(b.hit2));
+	}
+
+	function pointerTarget():String
+	{
+		// the open things on top first: discord, the picture panel, back, then the buttons
+		for (i in 0...homeBtns.length)
+		{
+			var b = homeBtns[i];
+			if (btnHit(b))
+				return b.id;
+		}
+		return "";
+	}
+
+	function idHit(id:String):Bool
+	{
+		for (b in homeBtns)
+			if (b.id == id)
+				return btnHit(b);
+		return false;
+	}
+
+	/** show / hide the "being pressed" look of a button */
+	function setPressLook(id:String, down:Bool):Void
+	{
+		for (b in homeBtns)
+		{
+			if (b.id != id)
+				continue;
+			if (id == "play")
+			{
+				// the PLAY button has its own pressed picture. alpha 0 instead of invisible so taps still count
+				playBox.alpha = down ? 0 : 1;
+				playPressed.visible = down;
+				if (down)
+				{
+					playPressed.alpha = 1;
+					setMul(playPressed, 1.05);
+					twScale(playPressed, 1.0, 0.12, FlxEase.quadOut);
+				}
+			}
+			else if (id == "frame")
+			{
+				frameBez.color = down ? 0xFFBBBBBB : 0xFFFFFFFF;
+				framePic.color = frameBez.color;
+			}
+			else
+			{
+				var parts:Array<FlxSprite> = b.parts;
+				var to:Float = down ? 0.9 : 1.0;
+				for (p in parts)
+					twScale(p, to, down ? 0.07 : 0.2, down ? FlxEase.quadOut : FlxEase.backOut);
+			}
+		}
+	}
+
+	function clearPress():Void
+	{
+		if (pressId != "")
+			setPressLook(pressId, false);
+		pressId = "";
 	}
 
 	function updateMenu(elapsed:Float):Void
@@ -277,45 +754,85 @@ class OnlineState extends MusicBeatState
 			updateLogin(elapsed);
 			return;
 		}
-		if (controls.UI_UP_P)
-			changeSel(-1);
-		if (controls.UI_DOWN_P)
-			changeSel(1);
-		var hit = -1;
-		for (i in 0...menuButtons.length)
-			if (OnlineUI.tapped(menuButtons[i]))
-				hit = i;
-		if (hit >= 0)
+		if (noticeTime > 0)
 		{
-			menuSel = hit;
-			changeSel(0);
-			pressMenu(menuIds[hit]);
+			noticeTime -= elapsed;
+			if (noticeTime <= 0)
+				noticeText.text = "";
 		}
-		else if (controls.ACCEPT)
-			pressMenu(menuIds[menuSel]);
+
+		// keyboard / dpad
+		var moved = false;
+		if (controls.UI_LEFT_P)
+		{
+			homeSel = (homeSel + NAV_COUNT - 1) % NAV_COUNT;
+			moved = true;
+		}
+		else if (controls.UI_RIGHT_P)
+		{
+			homeSel = (homeSel + 1) % NAV_COUNT;
+			moved = true;
+		}
+		else if (controls.UI_UP_P)
+		{
+			homeSel = navUp(homeSel);
+			moved = true;
+		}
+		else if (controls.UI_DOWN_P)
+		{
+			homeSel = navDown(homeSel);
+			moved = true;
+		}
+		if (moved)
+		{
+			kbNav = true;
+			OnlineUI.sound("scrollMenu");
+			refreshSel();
+		}
+
+		// finger / mouse: pressed look while held, the action happens when it is lifted over the same button
+		if (OnlineUI.pointerJustPressed())
+		{
+			clearPress();
+			pressId = pointerTarget();
+			if (pressId != "")
+			{
+				if (kbNav)
+				{
+					kbNav = false;
+					refreshSel();
+				}
+				setPressLook(pressId, true);
+			}
+		}
+		else if (pressId != "")
+		{
+			if (OnlineUI.pointerJustReleased())
+			{
+				var id = pressId;
+				var same = idHit(id);
+				clearPress();
+				if (same)
+				{
+					activate(id);
+					return;
+				}
+			}
+			else if (!idHit(pressId))
+				clearPress(); // the finger slid off: cancelled
+		}
+
+		if (controls.ACCEPT)
+			activate(homeBtns[homeSel].id);
 		else if (controls.BACK)
 			goMainMenu();
 	}
 
-	function pressMenu(id:String):Void
+	function activate(id:String):Void
 	{
 		switch (id)
 		{
-			case "mode":
-				OnlineUI.sound("scrollMenu");
-				OnlineClient.setQueueMode(OnlineClient.getQueueMode() == "normal" ? "bo3" : "normal");
-				refreshMenu();
-			case "account":
-				if (OnlineClient.isLoggedIn())
-				{
-					OnlineClient.logout();
-					OnlineUI.sound("cancelMenu");
-					noticeText.text = "logged out";
-					refreshMenu();
-				}
-				else
-					openLogin(false);
-			default:
+			case "play":
 				if (!OnlineClient.isLoggedIn())
 				{
 					openLogin(true);
@@ -323,6 +840,36 @@ class OnlineState extends MusicBeatState
 				}
 				OnlineUI.sound("confirmMenu");
 				goTo("search");
+			case "mode":
+				OnlineUI.sound("scrollMenu");
+				OnlineClient.setQueueMode(OnlineClient.getQueueMode() == "normal" ? "bo3" : "normal");
+				refreshMenu();
+			case "login":
+				if (OnlineClient.isLoggedIn())
+				{
+					OnlineClient.logout();
+					OnlineUI.sound("cancelMenu");
+					showNotice("LOGGED OUT");
+					refreshMenu();
+				}
+				else
+					openLogin(false);
+			case "frame":
+				if (OnlineClient.isLoggedIn())
+				{
+					OnlineUI.sound("scrollMenu");
+					showNotice("PROFILE: COMING SOON");
+				}
+				else
+					openLogin(false);
+			case "friends", "global", "private", "ranks":
+				OnlineUI.sound("cancelMenu");
+				showNotice("COMING SOON IN THE PSYCH VERSION");
+			case "discord":
+				OnlineUI.sound("confirmMenu");
+				CoolUtil.browserLoad(DISCORD_URL);
+			case "back":
+				goMainMenu();
 		}
 	}
 

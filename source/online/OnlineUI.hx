@@ -104,6 +104,49 @@ class OnlineUI
 		#end
 	}
 
+	/** the picture the player chose (the server remembers it, this copy is for the home screen) */
+	public static var myPfp(get, set):String;
+
+	static function get_myPfp():String
+	{
+		try
+		{
+			if (FlxG.save.data.onlinePfp != null)
+				return "" + FlxG.save.data.onlinePfp;
+		}
+		catch (e:Dynamic) {}
+		return "default1";
+	}
+
+	static function set_myPfp(v:String):String
+	{
+		try
+		{
+			FlxG.save.data.onlinePfp = v;
+			FlxG.save.flush();
+		}
+		catch (e:Dynamic) {}
+		return v;
+	}
+
+	public static function pointerPressed():Bool
+	{
+		#if (android || ios)
+		return TouchUtil.pressed;
+		#else
+		return FlxG.mouse.pressed;
+		#end
+	}
+
+	public static function pointerY():Float
+	{
+		#if (android || ios)
+		return TouchUtil.touch != null ? TouchUtil.touch.y : 0;
+		#else
+		return FlxG.mouse.y;
+		#end
+	}
+
 	public static function pointerJustPressed():Bool
 	{
 		#if (android || ios)

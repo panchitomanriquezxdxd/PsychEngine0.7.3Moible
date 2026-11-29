@@ -443,7 +443,7 @@ class OnlineState extends MusicBeatState
 		framePic.antialiasing = true;
 		framePic.scrollFactor.set();
 		add(framePic);
-		setFramePic(OnlineUI.pfpOf(OnlineMatch.myProfile));
+		setFramePic(OnlineUI.myPfp);
 
 		frameWin = new FlxSprite(wx, wy);
 		frameWin.makeGraphic(ws, ws, FlxColor.TRANSPARENT, true);
@@ -619,6 +619,8 @@ class OnlineState extends MusicBeatState
 		logoutBtn.visible = logged;
 		frameLabel.visible = !logged;
 		framePic.visible = logged;
+		if (logged)
+			setFramePic(OnlineUI.myPfp);
 		frameBack.visible = !logged;
 		userText.visible = logged;
 		userText.text = "LOGGED IN AS " + OnlineClient.getName().toUpperCase();
@@ -857,14 +859,34 @@ class OnlineState extends MusicBeatState
 			case "frame":
 				if (OnlineClient.isLoggedIn())
 				{
-					OnlineUI.sound("scrollMenu");
-					showNotice("PROFILE: COMING SOON");
+					OnlineUI.sound("confirmMenu");
+					leaving = true;
+					MusicBeatState.switchState(new OnlineScreen("profile"));
 				}
 				else
 					openLogin(false);
 			case "friends", "global", "private", "ranks":
-				OnlineUI.sound("cancelMenu");
-				showNotice("COMING SOON IN THE PSYCH VERSION");
+				if (id != "ranks" && !OnlineClient.isLoggedIn())
+				{
+					OnlineUI.sound("cancelMenu");
+					showNotice("LOGIN FIRST");
+					openLogin(false);
+					return;
+				}
+				OnlineUI.sound("confirmMenu");
+				leaving = true;
+				OnlineScreen.chatWith = null;
+				switch (id)
+				{
+					case "friends":
+						MusicBeatState.switchState(new OnlineScreen("friends"));
+					case "global":
+						MusicBeatState.switchState(new OnlineScreen("chat"));
+					case "private":
+						MusicBeatState.switchState(new OnlineScreen("rooms"));
+					default:
+						MusicBeatState.switchState(new OnlineScreen("ranks"));
+				}
 			case "discord":
 				OnlineUI.sound("confirmMenu");
 				CoolUtil.browserLoad(DISCORD_URL);
@@ -1119,7 +1141,10 @@ class OnlineState extends MusicBeatState
 		statusText = OnlineUI.centered(FlxG.height - 100, "connecting...", 30);
 		add(statusText);
 		searchTime = 0;
-		OnlineMatch.startSearch();
+		if (OnlineMatch.matched)
+			showFound(); // came from a ROOM: the other player is already here
+		else
+			OnlineMatch.startSearch();
 	}
 
 	function updateSearch(elapsed:Float):Void

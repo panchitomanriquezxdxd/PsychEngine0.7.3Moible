@@ -23,6 +23,7 @@ class OnlineMatch
 
 	// ---- flow
 	public static var searching:Bool = false;
+	public static var roomMode:Bool = false; // in the ROOMS screen: a "match" message from start_room is accepted
 	public static var matched:Bool = false;
 	public static var matchActive:Bool = false; // from "match" until we leave the room
 	public static var picking:Bool = false; // we are in freeplay choosing the song
@@ -95,6 +96,7 @@ class OnlineMatch
 	public static function reset():Void
 	{
 		searching = false;
+		roomMode = false;
 		matched = false;
 		matchActive = false;
 		picking = false;
@@ -172,7 +174,7 @@ class OnlineMatch
 		{
 			case "welcome":
 				fire("welcome", msg);
-				if (searching && !matched)
+				if (searching && !roomMode && !matched)
 					OnlineClient.send(queueMsg());
 			case "queued":
 				fire("queued", msg);
@@ -216,6 +218,11 @@ class OnlineMatch
 					gotKicked("" + msg.msg);
 					return;
 				}
+				if (msg.code == "room")
+				{
+					fire("roomError", "" + msg.msg);
+					return;
+				}
 				if (msg.code == "auth")
 				{
 					fire("error", "u got logged out, go back and LOGIN again");
@@ -223,7 +230,8 @@ class OnlineMatch
 				}
 				fire("error", "error: " + msg.msg);
 			default:
-				// friends, chat, rooms... are not part of this port, ignore
+				// friends, chat, rooms, profile...: the screen that is open handles them
+				fire("net", msg);
 		}
 	}
 
@@ -255,10 +263,11 @@ class OnlineMatch
 
 	static function onMatched(msg:Dynamic):Void
 	{
-		if (!searching || matched)
+		if (!(searching || roomMode) || matched)
 			return;
 		matched = true;
 		searching = false;
+		roomMode = false;
 		matchActive = true;
 		side = "" + msg.side;
 		opponent = "" + msg.opponent;

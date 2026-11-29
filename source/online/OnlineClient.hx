@@ -154,7 +154,7 @@ class OnlineClient
 		return true;
 	}
 
-	static function serverUrl(path:String):String
+	public static function serverUrl(path:String):String
 	{
 		var a = HOST;
 		if (a.indexOf("://") < 0)
@@ -204,6 +204,47 @@ class OnlineClient
 	public static function relay(data:Dynamic):Void
 	{
 		send({t: "relay", data: data});
+	}
+
+	/** GET json from the server (path like "/leaderboard"). */
+	public static function getJson(path:String, onDone:Dynamic->Void, onFail:Void->Void):Void
+	{
+		var loader = new URLLoader();
+		loader.addEventListener("complete", function(e)
+		{
+			var res:Dynamic = null;
+			try
+			{
+				res = Json.parse(loader.data);
+			}
+			catch (err:Dynamic) {}
+			if (res == null)
+			{
+				if (onFail != null)
+					onFail();
+			}
+			else if (onDone != null)
+				onDone(res);
+		});
+		loader.addEventListener("ioError", function(e)
+		{
+			if (onFail != null)
+				onFail();
+		});
+		loader.addEventListener("securityError", function(e)
+		{
+			if (onFail != null)
+				onFail();
+		});
+		try
+		{
+			loader.load(new URLRequest(serverUrl(path)));
+		}
+		catch (e:Dynamic)
+		{
+			if (onFail != null)
+				onFail();
+		}
 	}
 
 	/** POST json, onDone gets the parsed answer. */
